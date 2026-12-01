@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+.idea
+.DS_Store
+.wrangler
+.dev.vars
+coverage

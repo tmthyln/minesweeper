@@ -1,0 +1,15 @@
+#:schema node_modules/wrangler/config-schema.json
+# Static Vue SPA served by Workers Static Assets: the game and its solvers run
+# entirely in the browser (the solver in a Web Worker), so there is no Worker
+# script — every request is answered from ./dist.
+#
+# Production only (`npm run deploy`); Workers Previews are off.
+name = "minesweeper"
+compatibility_date = "2026-11-01"
+assets = { directory = "./dist/", not_found_handling = "single-page-application" }
+
+workers_dev = false
+route = { pattern = "minesweeper.timothylin.me", custom_domain = true }
+
+[observability]
+enabled = true

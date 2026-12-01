@@ -1,0 +1,208 @@
+/* Survey-chart palette: slate tiles over chart paper, marker-yellow flags. */
+:root {
+  --paper: #e9eef0;
+  --paper-dim: #d6dee2;
+  --grid: rgb(61 84 101 / 0.22);
+  --tile: #3d5465;
+  --tile-hover: #47606f;
+  --tile-hi: #5d7889;
+  --tile-lo: #2a3c49;
+  --tile-ink: #f4f7f8;
+  --slate-deep: #22323d;
+  --ink: #17252e;
+  --ink-soft: #566874;
+  --marker: #f2c230;
+  --marker-edge: #a9810c;
+  --blast: #d2403a;
+  --safe: #1f9e7a;
+  --safe-ink: #137257;
+  --focus: #2f7fd6;
+
+  --bg: #f5f7f6;
+  --panel: #ffffff;
+  --well: #e3e8ea;
+  --line: #dbe2e5;
+
+  --n1: #2457b8;
+  --n2: #19804e;
+  --n3: #c43a2f;
+  --n4: #2e2a8f;
+  --n5: #8a2b1e;
+  --n6: #11787d;
+  --n7: #17252e;
+  --n8: #6a7880;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #c9d3d8;
+    --paper-dim: #b3bfc5;
+    --grid: rgb(25 40 50 / 0.28);
+    --bg: #141c21;
+    --panel: #1b252c;
+    --well: #24313a;
+    --line: #2c3a44;
+    --ink: #e6edf0;
+    --ink-soft: #95a6b0;
+    --slate-deep: #0d1418;
+    --safe-ink: #4cc79f;
+    --focus: #5aa4f2;
+    color-scheme: dark;
+  }
+
+  /* Numbers sit on paper, so they keep dark-on-light colors. */
+  .board { --ink: #17252e; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  font-optical-sizing: auto;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 1.02rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.stack {
+  display: grid;
+  gap: 22px;
+}
+
+.stack > section {
+  display: grid;
+  gap: 10px;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.btn {
+  font: inherit;
+  font-weight: 650;
+  font-size: 0.93rem;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) { border-color: var(--ink-soft); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+.btn.primary {
+  background: var(--tile);
+  border-color: var(--tile);
+  color: var(--tile-ink);
+}
+
+.btn.primary:hover { background: var(--tile-hover); }
+
+.btn.small {
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.btn[aria-pressed="true"] {
+  background: var(--marker);
+  border-color: var(--marker-edge);
+  color: #17252e;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.93rem;
+  cursor: pointer;
+}
+
+.switch input { margin-top: 0.25em; accent-color: var(--tile); }
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.field > span { color: var(--ink-soft); }
+
+.field input[type="number"],
+.field select {
+  font: inherit;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  max-width: 100%;
+}
+
+.field input[type="range"] { accent-color: var(--tile); width: 100%; }
+
+.note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--well);
+  font-size: 0.92rem;
+}
+
+.fine {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.agents {
+  display: grid;
+  gap: 8px;
+}
+
+.agent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.agent input { margin-top: 0.3em; accent-color: var(--tile); }
+
+.agent span {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.93rem;
+}
+
+.agent small { color: var(--ink-soft); font-size: 0.83rem; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

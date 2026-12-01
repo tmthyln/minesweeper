@@ -1,0 +1,71 @@
+# Minesweeper
+
+Minesweeper for the web, with hints, live mine odds and solvers you can watch play.
+Served at **https://minesweeper.timothylin.me** by Cloudflare Workers (static assets).
+
+A port of [deepminesweeper](https://github.com/tmthyln/deepminesweeper) (Python/pygame)
+to TypeScript + Vue, built in three phases:
+
+1. **Parity.** The game engine (`SquareBoard`, seeders, actions, the game state machine)
+   and the agents (`random`, `strategic`) were reimplemented on typed arrays.
+   `test/parity.test.ts` replays 40 recorded scenarios (1,225 steps) produced by the
+   *original Python code* (`scripts/gen_fixtures.py`). After every step it checks that the
+   board and the rules' proposed actions are identical. The **Classic** difficulty keeps the
+   original defaults: a 40 × 23 board at 20% density, left-click flags, right-click opens,
+   double-click chords, no safe first click, and a click after the game ends starts a new one.
+2. **Human play.** Standard difficulties, a safe first click (on fixed-count boards the mines
+   are moved rather than deleted), click-a-number chording, middle-click/both-button chords,
+   long-press flagging and a flag-mode toggle on touch, full keyboard play, timer and mine
+   counter, per-difficulty stats with best time and streaks, replays and shareable board
+   links, game history with JSON export (the web version of `save_board`), and light/dark themes.
+3. **Solver for the browser.** The rules agent now runs in a Web Worker with frontier-only
+   propagation instead of whole-board convolutions. The rules that were stubs in the original
+   are implemented: `disjoint_flagging_rule`/`handle_adjoints` became the pair rule, and
+   `make_random_decision` became exact mine probabilities by enumerating frontier components
+   with cells that see the same numbers merged, combined under the board's mine model, with
+   a bounded search budget. It powers hints, the odds overlay, autoplay and the Solver lab
+   benchmark.
+
+The PyTorch `deep` agent isn't ported: in the original it was an untrained stub that returned no actions.
+
+## Solver results
+
+`BENCH=1 npx vitest run test/bench.test.ts --silent=false` (300 games each, Node 24).
+The first click lands on a random cell away from the edge, and the safe first click clears a 3 × 3 area.
+
+| Board        | Original rules (stops when stuck) | + guessing | + pair rule | + exact odds |
+|--------------|-----------------------|------------|-------------|--------------|
+| Beginner     | 63.0% won, 37.0% stuck | 84.0%     | 96.3%       | **96.7%**    |
+| Intermediate | 29.3% won, 70.7% stuck | 50.0%     | 86.7%       | **90.3%**    |
+| Expert       | 0.3% won, 99.7% stuck  | 2.7%      | 33.0%       | **46.7%**    |
+| Classic      | 0.0% won, 82.3% stuck  | 3.7%      | 24.0%       | **30.7%**    |
+
+The full solver averages 0.04–0.3 ms per move (5 ms worst case on Expert). On a 100 × 100 board the
+frontier propagation runs about 4× faster than the original convolution rules.
+`test/solver.test.ts` checks that certainties are never wrong (150 games) and that
+probabilities match brute-force enumeration to 1e-9 under both mine models.
+
+## Development
+
+```bash
+npm install
+npm run dev          # Vite + @cloudflare/vite-plugin on http://localhost:5173
+npm test             # vitest (parity, solver, win-rate floors)
+npm run lint
+npm run typecheck
+npm run build
+npm run deploy       # wrangler deploy (production, minesweeper.timothylin.me)
+npm run fixtures     # regenerate test/fixtures/parity.json from ../deepminesweeper
+```
+
+## Layout
+
+```
+src/engine/     board, seeders, actions, game state machine, presets (Phase 1)
+src/solver/     classicRules.ts (Phase 1 port), analyze.ts (Phase 3 solver),
+                agents.ts, simulate.ts, worker.ts + client.ts (Web Worker)
+src/components/ GameBoard and the Assist / Solver lab / Settings / History panels
+src/composables/useGame.ts   session: stats, history, share links, hint/odds/autoplay
+scripts/gen_fixtures.py      drives the original Python code to record parity fixtures
+test/           parity, solver and benchmark suites
+```
