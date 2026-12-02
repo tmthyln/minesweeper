@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {type GameSession} from '../composables/useGame'
+import {cellName} from '../engine/presets'
 import {AGENTS, type AgentId} from '../solver/agents'
 
 const props = defineProps<{session: GameSession}>()
@@ -10,8 +11,7 @@ const {autoplay, overlay, hint, game, lastAgent} = s
 const hintText = computed(() => {
     const h = hint.value
     if (!h) return ''
-    const {width} = game.value.config
-    const where = `column ${(h.cell % width) + 1}, row ${Math.floor(h.cell / width) + 1}`
+    const where = cellName(game.value.board.topo, h.cell)
     if (h.kind === 'safe') return `Safe to open: ${where}.`
     if (h.kind === 'mine') return `Certain mine at ${where}. Flag it.`
     return `Nothing is certain. The safest cell is ${where}, with a ${(h.probability * 100).toFixed(1)}% chance of a mine.`

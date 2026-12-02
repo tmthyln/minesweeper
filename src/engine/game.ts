@@ -10,14 +10,19 @@ import {type Action} from './actions'
 import {SquareBoard} from './board'
 import {mulberry32, randomSeed} from './rng'
 import {type MineModel, seederFor} from './seeders'
+import {type Shape, topology} from './topology'
 
 export type SuperchordMode = 'none' | 'auto' | 'keyup'
 
 export interface GameConfig {
     width: number
     height: number
+    /** Cell shape; absent means square (the original game, and links made before hex boards). */
+    shape?: Shape
+    /** Hex boards: rings around the centre cell (width = height = 2 * radius + 1). */
+    radius?: number
     mineModel: MineModel
-    /** config.good_first_select: the first click clears its 3x3 neighbourhood. */
+    /** config.good_first_select: the first click clears its neighbourhood (3x3 on squares). */
     goodFirstSelect: boolean
     /** config.forgiveness: opened mines allowed before the game is lost. */
     forgiveness: number
@@ -53,8 +58,9 @@ export class Game {
     /** Control settings (clickToFlag, superchord, doubleClickTime) may change mid-game. */
     constructor(public config: GameConfig, seed: number = randomSeed()) {
         this.seed = seed >>> 0
-        const mines = seederFor(config.mineModel)(config.width, config.height, mulberry32(this.seed))
-        this.board = new SquareBoard(config.width, config.height, mines, {forgiveness: config.forgiveness})
+        const cells = topology(config.width, config.height, config.shape).size
+        const mines = seederFor(config.mineModel)(cells, mulberry32(this.seed))
+        this.board = new SquareBoard(config.width, config.height, mines, {forgiveness: config.forgiveness, shape: config.shape})
         this.phase = config.goodFirstSelect ? 'first_select' : 'playing'
     }
 

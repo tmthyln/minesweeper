@@ -14,6 +14,11 @@ const {settings, game, tick, elapsed, stats} = session
 const presetIds: PresetId[] = ['beginner', 'intermediate', 'expert', 'classic', 'custom']
 const presetName = (id: PresetId) => (id === 'custom' ? 'Custom' : PRESETS[id].name)
 
+const shapes = [
+    {id: 'square', label: 'Square', title: 'Square cells, 8 neighbours', icon: 'M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z'},
+    {id: 'hex', label: 'Hex', title: 'Hexagonal cells, 6 neighbours', icon: 'M10 1.5l7.4 4.25v8.5L10 18.5l-7.4-4.25v-8.5z'},
+] as const
+
 const minesLeft = computed(() => {
     void tick.value
     const b = game.value.board
@@ -63,8 +68,15 @@ onBeforeUnmount(() => {
     window.removeEventListener('keydown', globalKeys)
 })
 
+/** Board extent in cell widths: hex rows overlap by a quarter of a cell's height. */
+const extent = computed(() => {
+    const topo = game.value.board.topo
+    if (topo.shape !== 'hex') return {w: topo.cols2 / 2, h: topo.rows}
+    return {w: topo.cols2 / 2, h: (2 / Math.sqrt(3)) * (0.75 * topo.rows + 0.25)}
+})
+
 const cellSize = computed(() => {
-    const {width, height} = game.value.config
+    const {w: width, h: height} = extent.value
     const fitW = (avail.value.w - 12) / width
     const fitH = (avail.value.h - 170) / height
     const fit = Math.floor(Math.min(fitW, Math.max(fitH, 22), 46))
@@ -117,6 +129,31 @@ const tabs = [
           {{ presetName(id) }}
         </button>
       </nav>
+      <nav
+        class="levels shapes"
+        aria-label="Cell shape"
+      >
+        <button
+          v-for="sh in shapes"
+          :key="sh.id"
+          type="button"
+          class="level shape"
+          :aria-pressed="settings.shape === sh.id"
+          :title="sh.title"
+          @click="settings.shape = sh.id"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            aria-hidden="true"
+          >
+            <path
+              :d="sh.icon"
+              fill="currentColor"
+            />
+          </svg>
+          {{ sh.label }}
+        </button>
+      </nav>
     </header>
 
     <main class="layout">
@@ -127,7 +164,7 @@ const tabs = [
       >
         <div
           class="strip"
-          :style="{'--board-w': `${cellSize * game.config.width + 12}px`}"
+          :style="{'--board-w': `${Math.ceil(cellSize * extent.w) + 12}px`}"
         >
           <div
             class="readout"
@@ -231,7 +268,7 @@ const tabs = [
         </div>
 
         <p class="stats">
-          <span><b>{{ stats.won }}</b> won of <b>{{ stats.played }}</b> on {{ presetName(settings.preset) }}</span>
+          <span><b>{{ stats.won }}</b> won of <b>{{ stats.played }}</b> on {{ presetName(settings.preset) }}{{ settings.shape === 'hex' ? ' (hex)' : '' }}</span>
           <span
             v-if="stats.assistedPlayed"
             title="All games on this difficulty, including ones played with hints, odds or autoplay"
@@ -336,6 +373,18 @@ const tabs = [
   padding: 6px 12px;
   border-radius: 7px;
   cursor: pointer;
+}
+
+.shape {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shape svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.8;
 }
 
 .level:hover {

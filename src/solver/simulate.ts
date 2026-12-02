@@ -3,6 +3,7 @@
  */
 import {Game, type GameConfig} from '../engine/game'
 import {mulberry32, type Rng} from '../engine/rng'
+import {maxDegree, topology} from '../engine/topology'
 import {type AgentId, agentStep} from './agents'
 import {type AnalyzeOptions} from './analyze'
 
@@ -96,13 +97,14 @@ export function summarize(results: SimResult[]): BenchSummary {
 }
 
 /**
- * A random first click. Cells off the edge are preferred when the board allows it, since the
- * safe first click then clears a full 3 x 3 and opens a bigger area.
+ * A random first click. Cells away from the edge are preferred, since the safe first click
+ * then clears a full neighbourhood and opens a bigger area.
  */
 export function openingCell(config: GameConfig, rng: Rng): number {
-    const {width, height} = config
-    const inset = width >= 5 && height >= 5 ? 1 : 0
-    const x = inset + Math.floor(rng() * (width - 2 * inset))
-    const y = inset + Math.floor(rng() * (height - 2 * inset))
-    return y * width + x
+    const topo = topology(config.width, config.height, config.shape)
+    const full = maxDegree(config.shape ?? 'square')
+    const inner: number[] = []
+    for (let i = 0; i < topo.size; i++) if (topo.degree(i) === full) inner.push(i)
+    const pool = inner.length ? inner : Array.from({length: topo.size}, (_, i) => i)
+    return pool[Math.floor(rng() * pool.length)]
 }

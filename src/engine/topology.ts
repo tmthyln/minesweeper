@@ -1,33 +1,107 @@
 /**
- * Square-grid adjacency, precomputed once per board size. Cells are flat row-major indices
- * (index = y * width + x). Neighbour order matches SquareBoard._adjacents in boards.py:
+ * Board adjacency, precomputed once per board size and shape. Cells are flat indices in reading
+ * order (row by row, left to right).
+ *
+ * Square: a width x height rectangle, index = y * width + x. Neighbour order matches
+ * SquareBoard._adjacents in boards.py:
  * (x+1,y) (x+1,y+1) (x,y+1) (x-1,y+1) (x-1,y) (x-1,y-1) (x,y-1) (x+1,y-1).
+ *
+ * Hex: a hexagon of pointy-top cells with radius R (rings around the centre cell), so
+ * width = height = 2R + 1 and there are 3R(R + 1) + 1 cells. Rows get shorter away from the
+ * middle. Cells use axial coordinates (q, r) with |q|, |r|, |q + r| <= R; neighbours run
+ * clockwise from the east: E, SE, SW, W, NW, NE.
+ *
+ * For drawing, every cell also has a row and a column in half-cell units (`col2`): squares sit
+ * at col2 = 2x, and a hex row is indented half a cell per row away from the middle.
  */
-const OFFSETS: ReadonlyArray<readonly [number, number]> = [
+export type Shape = 'square' | 'hex'
+
+export const SHAPES: readonly Shape[] = ['square', 'hex']
+
+const SQUARE: ReadonlyArray<readonly [number, number]> = [
     [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1],
 ]
+const HEX_AXIAL: ReadonlyArray<readonly [number, number]> = [
+    [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1],
+]
+
+/** Largest number of neighbours a cell can have. */
+export function maxDegree(shape: Shape): number {
+    return shape === 'hex' ? 6 : 8
+}
+
+/** Cells in a hexagonal board of radius R. */
+export function hexCells(radius: number): number {
+    return 3 * radius * (radius + 1) + 1
+}
 
 export class Topology {
     readonly size: number
     /** CSR adjacency: neighbours of i are adj[start[i] .. start[i+1]). */
     readonly start: Int32Array
     readonly adj: Int32Array
+    /** Drawing position: row, and column in half-cell units. */
+    readonly row: Int32Array
+    readonly col2: Int32Array
+    /** Extent of the drawing grid: rows, and columns in half-cell units. */
+    readonly rows: number
+    readonly cols2: number
+    /** Cell at (col2, row) of the drawing grid, -1 where there is none. */
+    private readonly at: Int32Array
 
-    constructor(readonly width: number, readonly height: number) {
-        this.size = width * height
+    constructor(readonly width: number, readonly height: number, readonly shape: Shape = 'square') {
+        const cells: [number, number][] = [] // (row, col2)
+        const neighbors: number[][] = []
+        if (shape === 'hex') {
+            if (width !== height || width % 2 !== 1) throw new RangeError('a hex board is (2R+1) x (2R+1)')
+            const R = (width - 1) / 2
+            const id = new Map<string, number>()
+            for (let r = -R; r <= R; r++) {
+                for (let q = Math.max(-R, -R - r); q <= Math.min(R, R - r); q++) {
+                    id.set(`${q},${r}`, cells.length)
+                    cells.push([r + R, 2 * q + r + 2 * R])
+                }
+            }
+            for (let r = -R; r <= R; r++) {
+                for (let q = Math.max(-R, -R - r); q <= Math.min(R, R - r); q++) {
+                    const ns: number[] = []
+                    for (const [dq, dr] of HEX_AXIAL) {
+                        const n = id.get(`${q + dq},${r + dr}`)
+                        if (n !== undefined) ns.push(n)
+                    }
+                    neighbors.push(ns)
+                }
+            }
+            this.rows = 2 * R + 1
+            this.cols2 = 4 * R + 2
+        } else {
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    cells.push([y, 2 * x])
+                    const ns: number[] = []
+                    for (const [dx, dy] of SQUARE) {
+                        const nx = x + dx, ny = y + dy
+                        if (nx >= 0 && nx < width && ny >= 0 && ny < height) ns.push(ny * width + nx)
+                    }
+                    neighbors.push(ns)
+                }
+            }
+            this.rows = height
+            this.cols2 = 2 * width
+        }
+        this.size = cells.length
         this.start = new Int32Array(this.size + 1)
         const adj: number[] = []
-        for (let i = 0; i < this.size; i++) {
+        neighbors.forEach((ns, i) => {
             this.start[i] = adj.length
-            const x = i % width
-            const y = (i - x) / width
-            for (const [dx, dy] of OFFSETS) {
-                const nx = x + dx, ny = y + dy
-                if (nx >= 0 && nx < width && ny >= 0 && ny < height) adj.push(ny * width + nx)
-            }
-        }
+            adj.push(...ns)
+        })
         this.start[this.size] = adj.length
         this.adj = Int32Array.from(adj)
+        this.row = Int32Array.from(cells, c => c[0])
+        this.col2 = Int32Array.from(cells, c => c[1])
+        this.at = new Int32Array(this.rows * this.cols2).fill(-1)
+        cells.forEach(([r, c], i) => { this.at[r * this.cols2 + c] = i })
     }
 
     neighbors(i: number): Int32Array {
@@ -38,21 +112,27 @@ export class Topology {
         return this.start[i + 1] - this.start[i]
     }
 
-    xy(i: number): [number, number] {
-        const x = i % this.width
-        return [x, (i - x) / this.width]
+    /** Cell whose drawing position is (col2, row), or -1. */
+    cellAt(col2: number, row: number): number {
+        if (row < 0 || row >= this.rows || col2 < 0 || col2 >= this.cols2) return -1
+        return this.at[row * this.cols2 + col2]
     }
 
+    /** Square boards only: index of (x, y). */
     index(x: number, y: number): number {
         return y * this.width + x
     }
 
-    inBounds(x: number, y: number): boolean {
-        return x >= 0 && x < this.width && y >= 0 && y < this.height
+    /** 1-based row and position within the row, for labels ("row 3, cell 5"). */
+    label(i: number): {row: number, column: number} {
+        const row = this.row[i]
+        let first = i
+        while (first > 0 && this.row[first - 1] === row) first--
+        return {row: row + 1, column: i - first + 1}
     }
 
     /**
-     * board.neighbors()/SquareBoard.add_neighbors(): convolve with the 3x3 ring kernel, then
+     * board.neighbors()/SquareBoard.add_neighbors(): convolve with the ring kernel (3x3 on squares), then
      * `n * (1 - m) - m`, i.e. the neighbour count for unset cells and -1 for set cells.
      */
     addNeighbors(layout: ArrayLike<number>, out = new Int8Array(this.size)): Int8Array {
@@ -72,11 +152,11 @@ export class Topology {
 
 const cache = new Map<string, Topology>()
 
-export function topology(width: number, height: number): Topology {
-    const key = `${width}x${height}`
+export function topology(width: number, height: number, shape: Shape = 'square'): Topology {
+    const key = `${shape} ${width}x${height}`
     let t = cache.get(key)
     if (!t) {
-        t = new Topology(width, height)
+        t = new Topology(width, height, shape)
         if (cache.size > 16) cache.clear()
         cache.set(key, t)
     }

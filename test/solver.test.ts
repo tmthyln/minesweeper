@@ -5,17 +5,17 @@
 import {describe, expect, it} from 'vitest'
 import {type HiddenBoardState, SquareBoard} from '../src/engine/board'
 import {Game} from '../src/engine/game'
-import {PRESETS} from '../src/engine/presets'
+import {presetConfig, PRESETS} from '../src/engine/presets'
 import {mulberry32} from '../src/engine/rng'
 import {numberMines} from '../src/engine/seeders'
-import {topology} from '../src/engine/topology'
+import {type Shape, topology} from '../src/engine/topology'
 import {agentStep} from '../src/solver/agents'
 import {analyze} from '../src/solver/analyze'
 import {simulate, summarize} from '../src/solver/simulate'
 
 /** Exhaustive posterior over all layouts consistent with what is visible. */
 function bruteForce(state: HiddenBoardState, total: number | null, density: number | null): Float64Array {
-    const topo = topology(state.width, state.height)
+    const topo = topology(state.width, state.height, state.shape)
     const size = topo.size
     const isOpen = (i: number) => !state.openable[i] && !state.flags[i]
     const unknown: number[] = []
@@ -50,7 +50,7 @@ function bruteForce(state: HiddenBoardState, total: number | null, density: numb
 
 function randomPosition(seed: number, w: number, h: number, mines: number, opens: number) {
     const rng = mulberry32(seed)
-    const board = new SquareBoard(w, h, numberMines(mines)(w, h, rng))
+    const board = new SquareBoard(w, h, numberMines(mines)(w * h, rng))
     const safe: number[] = []
     for (let i = 0; i < board.size; i++) if (!board.mines[i]) safe.push(i)
     for (let k = 0; k < opens && safe.length; k++) board.select(safe[Math.floor(rng() * safe.length)])
@@ -58,15 +58,15 @@ function randomPosition(seed: number, w: number, h: number, mines: number, opens
 }
 
 describe('analyze: soundness', () => {
-    it('never marks a mine safe or a safe cell as a mine', () => {
+    it.each<Shape>(['square', 'hex'])('never marks a mine safe or a safe cell as a mine (%s)', shape => {
         let checked = 0
         for (let seed = 1; seed <= 150; seed++) {
-            const preset = [PRESETS.beginner, PRESETS.intermediate, PRESETS.expert][seed % 3]
-            const game = new Game(preset.config, seed)
+            const id = (['beginner', 'intermediate', 'expert'] as const)[seed % 3]
+            const game = new Game(presetConfig(id, shape), seed)
             const rng = mulberry32(seed)
             for (let step = 0; step < 400 && !game.over; step++) {
                 const state = game.board.hiddenState()
-                const s = agentStep('solver', state, {mineModel: preset.config.mineModel, totalMines: game.board.mineCount, rng})
+                const s = agentStep('solver', state, {mineModel: game.config.mineModel, totalMines: game.board.mineCount, rng})
                 const a = s.analysis!
                 for (const c of a.safe) expect(game.board.mines[c], `seed ${seed} safe ${c}`).toBe(0)
                 for (const c of a.mines) expect(game.board.mines[c], `seed ${seed} mine ${c}`).toBe(1)
@@ -93,11 +93,12 @@ describe('analyze: soundness', () => {
 
 describe('analyze: exact probabilities', () => {
     /** Open random safe cells until few unknowns remain, then compare with brute force. */
-    const check = (model: 'count' | 'density', w: number, h: number, mines: number) => {
+    const check = (model: 'count' | 'density', w: number, h: number, mines: number, shape: Shape = 'square') => {
         let compared = 0, probabilistic = 0
+        const cells = topology(w, h, shape).size
         for (let seed = 1; seed <= 300; seed++) {
             const rng = mulberry32(seed)
-            const board = new SquareBoard(w, h, numberMines(mines)(w, h, rng))
+            const board = new SquareBoard(w, h, numberMines(mines)(cells, rng), {shape})
             const safe: number[] = []
             for (let i = 0; i < board.size; i++) if (!board.mines[i]) safe.push(i)
             const target = 10 + (seed % 7)
@@ -135,6 +136,18 @@ describe('analyze: exact probabilities', () => {
         expect(probabilistic).toBeGreaterThan(20)
     })
 
+    it('matches brute force on hex boards (fixed count)', () => {
+        const {compared, probabilistic} = check('count', 5, 5, 6, 'hex') // radius 2: 19 cells
+        expect(compared).toBeGreaterThan(200)
+        expect(probabilistic).toBeGreaterThan(20)
+    })
+
+    it('matches brute force on hex boards (density prior)', () => {
+        const {compared, probabilistic} = check('density', 5, 5, 5, 'hex')
+        expect(compared).toBeGreaterThan(200)
+        expect(probabilistic).toBeGreaterThan(20)
+    })
+
     it('finds certainties that need the global mine count', () => {
         // 3x1 [1][?][?] with one mine in total: the trivial rule finds the mine at x=1;
         // once it is flagged, only the mine count shows x=2 is safe.
@@ -166,6 +179,12 @@ describe('agents: win rates', () => {
     it('solver wins a reasonable share of expert games', () => {
         const s = run('expert', 60)
         expect(s.winRate).toBeGreaterThan(0.25)
+    })
+
+    it('solver wins most hexagon intermediate games', () => {
+        const config = presetConfig('intermediate', 'hex')
+        const s = summarize(Array.from({length: 100}, (_, k) => simulate(config, 1000 + k, 'solver')))
+        expect(s.winRate).toBeGreaterThan(0.8)
     })
 
     it('classic strategic agent never loses (it never guesses) but often gets stuck', () => {

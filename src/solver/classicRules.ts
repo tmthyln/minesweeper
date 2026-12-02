@@ -11,9 +11,16 @@ import {topology} from '../engine/topology'
 
 export type Rule = (state: HiddenBoardState, rng: Rng) => Action[]
 
-/** np.argwhere over a (width, height)-shaped array visits x-major; mirror that order. */
+/**
+ * np.argwhere over a (width, height)-shaped array visits x-major; mirror that order on square
+ * boards (hex boards have no Python original, so they use plain cell order).
+ */
 function argwhere(state: HiddenBoardState, pred: (i: number) => boolean): number[] {
     const out: number[] = []
+    if (state.shape === 'hex') {
+        for (let i = 0; i < state.openable.length; i++) if (pred(i)) out.push(i)
+        return out
+    }
     for (let x = 0; x < state.width; x++) {
         for (let y = 0; y < state.height; y++) {
             const i = y * state.width + x
@@ -24,7 +31,7 @@ function argwhere(state: HiddenBoardState, pred: (i: number) => boolean): number
 }
 
 export function superchordOnce(state: HiddenBoardState): Action[] {
-    const topo = topology(state.width, state.height)
+    const topo = topology(state.width, state.height, state.shape)
     const {openable, flags, proximity} = state
     const knownNeighbors = topo.addNeighbors(flags)
     const satisfied = new Uint8Array(topo.size)
@@ -37,7 +44,7 @@ export function superchordOnce(state: HiddenBoardState): Action[] {
 }
 
 export function flagAllObvious(state: HiddenBoardState): Action[] {
-    const topo = topology(state.width, state.height)
+    const topo = topology(state.width, state.height, state.shape)
     const {openable, flags, proximity} = state
     const hidden = new Uint8Array(topo.size)
     for (let i = 0; i < topo.size; i++) hidden[i] = openable[i] | flags[i]

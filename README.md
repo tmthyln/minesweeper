@@ -26,6 +26,20 @@ to TypeScript + Vue, built in three phases:
    a bounded search budget. It powers hints, the odds overlay, autoplay and the Solver lab
    benchmark.
 
+**Hexagonal boards.** The Square / Hex switch turns every difficulty into a hexagon of
+hexagonal cells (six neighbours, numbers 0–6), sized by radius: the rings of cells around the
+centre cell, 3R(R + 1) + 1 cells in all. Each hex difficulty has about as many cells as its square
+version, with mines set so the solver wins about as often (400–600 games each):
+
+| Difficulty   | Hex board            | Solver wins (hex) | Solver wins (square) |
+|--------------|----------------------|-------------------|----------------------|
+| Beginner     | radius 5, 14 mines   | 97%               | 97%                  |
+| Intermediate | radius 9, 48 mines   | 91%               | 91%                  |
+| Expert       | radius 12, 104 mines | 46%               | 49%                  |
+| Classic      | radius 17, 22%       | 25%               | 26%                  |
+
+At the same density, hex boards are noticeably easier for the solver than square ones.
+
 The PyTorch `deep` agent isn't ported: in the original it was an untrained stub that returned no actions.
 
 ## Solver results
@@ -61,7 +75,8 @@ npm run fixtures     # regenerate test/fixtures/parity.json from ../deepmineswee
 ## Layout
 
 ```
-src/engine/     board, seeders, actions, game state machine, presets (Phase 1)
+src/engine/     board, seeders, actions, game state machine, presets (Phase 1),
+                topology.ts (cell lists and adjacency for square and hexagon boards)
 src/solver/     classicRules.ts (Phase 1 port), analyze.ts (Phase 3 solver),
                 agents.ts, simulate.ts, worker.ts + client.ts (Web Worker)
 src/components/ GameBoard and the Assist / Solver lab / Settings / History panels

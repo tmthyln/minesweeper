@@ -2,7 +2,7 @@
 import {computed, reactive, watch} from 'vue'
 import {type GameSession} from '../composables/useGame'
 import {type GameConfig, type SuperchordMode} from '../engine/game'
-import {clampConfig} from '../engine/presets'
+import {cellCount, clampConfig, MAX_RADIUS} from '../engine/presets'
 
 const props = defineProps<{session: GameSession}>()
 const {settings, config} = props.session
@@ -20,6 +20,7 @@ function resetControls() {
 const draft = reactive({
     width: settings.custom.width,
     height: settings.custom.height,
+    radius: settings.custom.radius ?? 8,
     kind: settings.custom.mineModel.kind,
     mines: settings.custom.mineModel.kind === 'count' ? settings.custom.mineModel.mines : 40,
     density: settings.custom.mineModel.kind === 'density' ? Math.round(settings.custom.mineModel.probability * 100) : 20,
@@ -29,20 +30,26 @@ const draft = reactive({
 
 watch(() => settings.preset, p => {
     if (p !== 'custom') return
-    Object.assign(draft, {width: settings.custom.width, height: settings.custom.height})
+    Object.assign(draft, {width: settings.custom.width, height: settings.custom.height, radius: settings.custom.radius ?? draft.radius})
 })
+
+const isHex = computed(() => settings.shape === 'hex')
 
 const draftConfig = computed<GameConfig>(() => clampConfig({
     ...settings.custom,
+    shape: settings.shape,
     width: draft.width,
     height: draft.height,
+    radius: draft.radius,
     mineModel: draft.kind === 'count' ? {kind: 'count', mines: draft.mines} : {kind: 'density', probability: draft.density / 100},
     goodFirstSelect: draft.goodFirstSelect,
     forgiveness: draft.forgiveness,
 }))
 
 function applyCustom() {
-    settings.custom = draftConfig.value
+    // keep both the square size and the hex radius, so switching shape keeps each one
+    const square = clampConfig({...draftConfig.value, shape: 'square', width: draft.width, height: draft.height})
+    settings.custom = {...draftConfig.value, width: square.width, height: square.height, radius: draftConfig.value.radius}
     if (settings.preset !== 'custom') settings.preset = 'custom'
     else props.session.newGame()
 }
@@ -116,7 +123,22 @@ const superchordOptions: {value: SuperchordMode, label: string}[] = [
 
     <section>
       <h2>Custom board</h2>
-      <div class="grid2">
+      <label
+        v-if="isHex"
+        class="field"
+      >
+        <span>Radius: rings of cells around the centre ({{ cellCount(draftConfig) }} cells)</span>
+        <input
+          v-model.number="draft.radius"
+          type="number"
+          min="1"
+          :max="MAX_RADIUS"
+        >
+      </label>
+      <div
+        v-else
+        class="grid2"
+      >
         <label class="field">
           <span>Width</span>
           <input

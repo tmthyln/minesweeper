@@ -1,6 +1,6 @@
 /**
- * Port of minesweeper/seeders.py. A seeder produces a mine layout for a board size.
- * Layouts are row-major: index = y * width + x.
+ * Port of minesweeper/seeders.py. A seeder produces a mine layout for a board's cells, in the
+ * topology's cell order (row-major on square boards).
  */
 import {type Rng, shuffle} from './rng'
 
@@ -9,12 +9,12 @@ export type MineModel =
     | {kind: 'density', probability: number}
     | {kind: 'count', mines: number}
 
-export type Seeder = (width: number, height: number, rng: Rng) => Uint8Array
+export type Seeder = (cells: number, rng: Rng) => Uint8Array
 
 /** uniform_random(mine_prob): each cell independently holds a mine with probability `mineProb`. */
 export function uniformRandom(mineProb: number): Seeder {
-    return (width, height, rng) => {
-        const out = new Uint8Array(width * height)
+    return (cells, rng) => {
+        const out = new Uint8Array(cells)
         // numpy: np.random.uniform(0., 1., size) <= mine_prob
         for (let i = 0; i < out.length; i++) out[i] = rng() <= mineProb ? 1 : 0
         return out
@@ -23,8 +23,8 @@ export function uniformRandom(mineProb: number): Seeder {
 
 /** number_mines(num_mines): exactly min(num_mines, sites) mines, uniformly placed. */
 export function numberMines(numMines: number): Seeder {
-    return (width, height, rng) => {
-        const sites = width * height
+    return (cells, rng) => {
+        const sites = cells
         const out = new Uint8Array(sites)
         out.fill(1, 0, Math.min(Math.max(0, numMines), sites))
         shuffle(out, rng)
@@ -38,7 +38,7 @@ export function numberMines(numMines: number): Seeder {
  */
 export function percentMines(minePercent: number): Seeder {
     if (!(minePercent >= 0 && minePercent <= 1)) throw new RangeError(`Not a valid percent: ${minePercent}`)
-    return (width, height, rng) => numberMines(Math.floor(minePercent * width * height))(width, height, rng)
+    return (cells, rng) => numberMines(Math.floor(minePercent * cells))(cells, rng)
 }
 
 export function seederFor(model: MineModel): Seeder {

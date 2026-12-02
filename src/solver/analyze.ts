@@ -83,7 +83,7 @@ export function analyze(state: HiddenBoardState, options: AnalyzeOptions): Analy
 
 function run(state: HiddenBoardState, opts: AnalyzeOptions): Analysis | null {
     const {width, height, openable, flags, proximity} = state
-    const topo = topology(width, height)
+    const topo = topology(width, height, state.shape)
     const {start, adj, size} = topo
 
     // --- knowledge ---------------------------------------------------------------------
@@ -161,6 +161,11 @@ function run(state: HiddenBoardState, opts: AnalyzeOptions): Analysis | null {
     const level = opts.level ?? 'exact'
     if (level !== 'trivial') {
         const a: number[] = [], b: number[] = []
+        // partners of a number: other numbers that share one of its hidden neighbours
+        // (works for any cell shape; on squares these all lie within 2 cells)
+        const stamp = new Int32Array(size)
+        let epoch = 0
+        const partners: number[] = []
         let progress = true
         let usedPair = false
         while (progress && !contradiction) {
@@ -169,26 +174,29 @@ function run(state: HiddenBoardState, opts: AnalyzeOptions): Analysis | null {
                 if (!isNumber[c]) continue
                 let ra = unknownOf(c, a)
                 if (a.length === 0) continue
-                const [cx, cy] = topo.xy(c)
-                for (let dy = -2; dy <= 2; dy++) {
-                    for (let dx = -2; dx <= 2; dx++) {
-                        if (dx === 0 && dy === 0) continue
-                        const x = cx + dx, y = cy + dy
-                        if (!topo.inBounds(x, y)) continue
-                        const d = y * width + x
-                        if (!isNumber[d]) continue
-                        const rb = unknownOf(d, b)
-                        if (b.length === 0) continue
-                        if (pairRule(a, ra, b, rb, mark)) {
-                            progress = usedPair = true
-                            trivial()
-                            if (contradiction) break
-                            // a's unknowns changed; refresh before trying more partners
-                            ra = unknownOf(c, a)
-                            if (a.length === 0) break
+                partners.length = 0
+                stamp[c] = ++epoch
+                for (const u of a) {
+                    for (let k = start[u]; k < start[u + 1]; k++) {
+                        const d = adj[k]
+                        if (isNumber[d] && stamp[d] !== epoch) {
+                            stamp[d] = epoch
+                            partners.push(d)
                         }
                     }
-                    if (a.length === 0) break
+                }
+                partners.sort((p, q) => p - q)
+                for (const d of partners) {
+                    const rb = unknownOf(d, b)
+                    if (b.length === 0) continue
+                    if (pairRule(a, ra, b, rb, mark)) {
+                        progress = usedPair = true
+                        trivial()
+                        if (contradiction) break
+                        // a's unknowns changed; refresh before trying more partners
+                        ra = unknownOf(c, a)
+                        if (a.length === 0) break
+                    }
                 }
             }
         }
@@ -288,7 +296,7 @@ function enumerate(
     opened: Uint8Array, base: Analysis,
 ): Analysis {
     const {width, height, flags} = state
-    const topo = topology(width, height)
+    const topo = topology(width, height, state.shape)
     const {start, adj, size} = topo
     const budget = opts.budget ?? 200_000
 

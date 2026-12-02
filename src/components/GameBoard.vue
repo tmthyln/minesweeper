@@ -9,6 +9,7 @@
  */
 import {computed, ref, watch} from 'vue'
 import {type GameSession} from '../composables/useGame'
+import {cellName} from '../engine/presets'
 
 const props = defineProps<{
     session: GameSession
@@ -151,18 +152,44 @@ function secondary(i: number) {
 
 const root = ref<HTMLElement | null>(null)
 
+/** Column (half-cell units) the cursor tries to keep while moving up and down. */
+let cursorCol2 = -1
+
 function onKeyDown(e: KeyboardEvent) {
     const g = s.game.value
-    const {width, height} = g.config
+    const topo = g.board.topo
     const move = (dx: number, dy: number) => {
         keyboardMode.value = true
-        if (cursor.value < 0) cursor.value = Math.floor(height / 2) * width + Math.floor(width / 2)
-        else {
-            const x = Math.min(width - 1, Math.max(0, (cursor.value % width) + dx))
-            const y = Math.min(height - 1, Math.max(0, Math.floor(cursor.value / width) + dy))
-            cursor.value = y * width + x
-        }
         e.preventDefault()
+        if (cursor.value < 0) {
+            // start in the middle of the board
+            const mid = topo.cellAt(topo.cols2 / 2 - 1, Math.floor(topo.rows / 2))
+            cursor.value = mid >= 0 ? mid : Math.floor(topo.size / 2)
+            cursorCol2 = topo.col2[cursor.value]
+            return
+        }
+        const i = cursor.value
+        const row = topo.row[i]
+        if (dx) {
+            // stay within the row
+            const next = i + dx
+            if (next >= 0 && next < topo.size && topo.row[next] === row) cursor.value = next
+            cursorCol2 = topo.col2[cursor.value]
+            return
+        }
+        // nearest cell in the next row to the remembered column (hex rows are offset)
+        const r = row + dy
+        if (r < 0 || r >= topo.rows) return
+        if (cursorCol2 < 0) cursorCol2 = topo.col2[i]
+        for (let d = 0; d < topo.cols2; d++) {
+            for (const c of d ? [cursorCol2 - d, cursorCol2 + d] : [cursorCol2]) {
+                const n = topo.cellAt(c, r)
+                if (n >= 0) {
+                    cursor.value = n
+                    return
+                }
+            }
+        }
     }
     const at = cursor.value
     switch (e.key) {
@@ -192,6 +219,7 @@ function onKeyUp(e: KeyboardEvent) {
 
 watch(() => s.game.value, () => {
     cursor.value = -1
+    cursorCol2 = -1
     lastPrimary = {cell: -1, at: 0}
 })
 
@@ -199,11 +227,10 @@ const cursorLabel = computed(() => {
     void s.tick.value
     const i = cursor.value
     if (i < 0 || !keyboardMode.value) return ''
-    const {width} = s.game.value.config
     const code = codes.value[i]
     const what = code <= 8 ? (code === 0 ? 'open, empty' : `open, ${code}`)
         : code === CODE_FLAG ? 'flagged' : code === CODE_HIDDEN ? 'hidden' : 'mine'
-    return `Column ${(i % width) + 1}, row ${Math.floor(i / width) + 1}: ${what}`
+    return `${cellName(board.value.topo, i)}: ${what}`
 })
 
 // ---------------------------------------------------------------- overlay
@@ -228,6 +255,59 @@ function pctLabel(p: number): string {
     return v < 1 ? '<1' : v > 99 ? '>99' : v.toFixed(0)
 }
 
+// ---------------------------------------------------------------- layout
+
+const isHex = computed(() => s.game.value.config.shape === 'hex')
+
+/** Pointy-top hexagon in a cellSize-wide box, scaled by k about its centre (k = 1 tiles exactly). */
+function hexPoints(k: number): string {
+    const p = (x: number, y: number) => `${(50 + x * k).toFixed(2)}% ${(50 + y * k).toFixed(2)}%`
+    return [p(0, -50), p(50, -25), p(50, 25), p(0, 50), p(-50, 25), p(-50, -25)].join(', ')
+}
+const HEX_TILE = `polygon(${hexPoints(0.92)})`
+const HEX_GROUND = `polygon(${hexPoints(1)})`
+const HEX_RING = `polygon(evenodd, ${hexPoints(0.9)}, ${hexPoints(0.66)})`
+
+/** Board grid: squares are a plain grid; hexes use half-cell columns so rows can be indented. */
+const boardStyle = computed(() => {
+    const topo = board.value.topo
+    const w = props.cellSize
+    if (!isHex.value) return {'--cell': `${w}px`, gridTemplateColumns: `repeat(${topo.cols2 / 2}, var(--cell))`}
+    const h = (w * 2) / Math.sqrt(3)
+    return {
+        '--cell': `${w}px`,
+        '--cell-h': `${h}px`,
+        '--hex-tile': HEX_TILE,
+        '--hex-ground': HEX_GROUND,
+        '--hex-ring': HEX_RING,
+        // a 0.6 px outline inside each opened hex; neighbours together draw a ~1 px grid line
+        '--hex-edge': `polygon(evenodd, ${hexPoints(1)}, ${hexPoints(1 - (2 * 0.6) / w)})`,
+        gridTemplateColumns: `repeat(${topo.cols2}, ${w / 2}px)`,
+        gridTemplateRows: `repeat(${topo.rows}, ${h * 0.75}px)`,
+        paddingBottom: `${6 + h * 0.25}px`,
+    }
+})
+
+/** Grid placement of each cell (hex only). */
+const placement = computed(() => {
+    if (!isHex.value) return null
+    const topo = board.value.topo
+    return Array.from({length: topo.size}, (_, i) => ({gridColumn: `${1 + topo.col2[i]} / span 2`, gridRow: `${1 + topo.row[i]}`}))
+})
+
+/** Re-key cells when the layout changes so v-memo never keeps a stale position. */
+const layoutKey = computed(() => {
+    const {width, height, shape} = s.game.value.config
+    return `${shape ?? 'square'}${width}x${height}`
+})
+
+function cellStyle(i: number) {
+    const p = probabilityOf(i)
+    const pos = placement.value?.[i]
+    if (p < 0) return pos
+    return {...pos, '--heat': heat(p)}
+}
+
 const pressedSet = computed(() => new Set(pressed.value))
 const hintCell = computed(() => s.hint.value?.cell ?? -1)
 const hintKind = computed(() => s.hint.value?.kind ?? '')
@@ -240,15 +320,12 @@ defineExpose({focus: () => root.value?.focus()})
   <div
     ref="root"
     class="board"
-    :class="{over: session.game.value.over, classic: session.game.value.config.clickToFlag, 'kbd': keyboardMode}"
-    :style="{
-      '--cell': `${cellSize}px`,
-      gridTemplateColumns: `repeat(${session.game.value.config.width}, var(--cell))`,
-    }"
+    :class="{over: session.game.value.over, classic: session.game.value.config.clickToFlag, 'kbd': keyboardMode, hex: isHex}"
+    :style="boardStyle"
     tabindex="0"
     role="application"
     aria-roledescription="minefield"
-    :aria-label="`Minefield, ${session.game.value.config.width} by ${session.game.value.config.height}. Arrow keys move, Enter opens, F flags, C chords.`"
+    :aria-label="`${isHex ? `Hexagonal minefield, radius ${session.game.value.config.radius}` : `Minefield, ${session.game.value.config.width} by ${session.game.value.config.height}`}. Arrow keys move, Enter opens, F flags, C chords.`"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -259,7 +336,7 @@ defineExpose({focus: () => root.value?.focus()})
   >
     <div
       v-for="(code, i) in codes"
-      :key="i"
+      :key="`${layoutKey}-${i}`"
       v-memo="[code, pressedSet.has(i), cursor === i && keyboardMode, hintCell === i && hintKind, probabilityOf(i), showPct]"
       :data-i="i"
       class="cell"
@@ -275,9 +352,10 @@ defineExpose({focus: () => root.value?.focus()})
           cursor: cursor === i && keyboardMode,
           hint: hintCell === i,
           [`hint-${hintKind}`]: hintCell === i,
+          heat: probabilityOf(i) >= 0,
         },
       ]"
-      :style="probabilityOf(i) >= 0 ? {'--heat': heat(probabilityOf(i))} : undefined"
+      :style="cellStyle(i)"
     >
       <template v-if="code >= 1 && code <= 8">
         {{ code }}
@@ -448,7 +526,7 @@ defineExpose({focus: () => root.value?.focus()})
 .n8 { color: var(--n8); }
 
 /* Odds overlay: tint the tile, keep its bevel. */
-.cell.hidden[style] {
+.cell.hidden.heat {
   background: linear-gradient(var(--heat), var(--heat)), var(--tile);
 }
 
@@ -487,6 +565,82 @@ defineExpose({focus: () => root.value?.focus()})
 
 @media (prefers-reduced-motion: reduce) {
   .cell.hint::after { animation: none; }
+}
+
+/*
+ * Hexagons: cells are clipped to a hexagon, so bevels, the cursor and the hint ring are drawn
+ * inside the shape rather than with box shadows and outlines (which the clip would cut off).
+ * Hidden tiles are inset to leave a slate seam; opened ground tiles exactly.
+ */
+.hex .cell {
+  height: var(--cell-h);
+  font-size: calc(var(--cell) * 0.52);
+  clip-path: var(--hex-ground);
+}
+
+.hex .cell.hidden,
+.hex .cell.flag {
+  --face: linear-gradient(160deg, var(--tile-hi), var(--tile) 30%, var(--tile) 70%, var(--tile-lo));
+  background: var(--face);
+  box-shadow: none;
+  clip-path: var(--hex-tile);
+}
+
+.hex .cell.hidden:hover {
+  background: linear-gradient(var(--tile-hover), var(--tile-hover));
+}
+
+.hex .cell.hidden.heat {
+  background: linear-gradient(var(--heat), var(--heat)), var(--face);
+}
+
+.hex .cell.pressed {
+  background: var(--paper-dim);
+  clip-path: var(--hex-tile);
+}
+
+.hex .cell.open,
+.hex .cell.blast,
+.hex .cell.mine,
+.hex .cell.wrong {
+  box-shadow: none;
+}
+
+.hex .cell.cursor {
+  outline: none;
+}
+
+/* Opened ground draws its own grid line (the square grid uses an inset shadow, which a clip-path
+   would cut off). The cursor ring replaces it on the cursor cell. */
+.hex .cell.open:not(.cursor)::before,
+.hex .cell.blast:not(.cursor)::before,
+.hex .cell.mine:not(.cursor)::before,
+.hex .cell.wrong:not(.cursor)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--grid);
+  clip-path: var(--hex-edge);
+  pointer-events: none;
+}
+
+.hex .cell.cursor::before,
+.hex .cell.hint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--hex-ring);
+  pointer-events: none;
+}
+
+.hex .cell.cursor::before {
+  background: var(--focus);
+}
+
+.hex .cell.hint::after {
+  background: var(--hint-ring);
 }
 
 .sr-only {

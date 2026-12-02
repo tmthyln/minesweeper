@@ -6,7 +6,8 @@
 import {computed, onBeforeUnmount, reactive, ref, shallowRef, watch} from 'vue'
 import {type Action} from '../engine/actions'
 import {Game, type GameConfig} from '../engine/game'
-import {clampConfig, describeConfig, PRESETS, type PresetId} from '../engine/presets'
+import {clampConfig, describeConfig, PRESETS, presetConfig, type PresetId} from '../engine/presets'
+import {type Shape} from '../engine/topology'
 import {AGENTS, type AgentId} from '../solver/agents'
 import {SolverClient} from '../solver/client'
 import {openingCell} from '../solver/simulate'
@@ -42,6 +43,8 @@ export type Hint = {cell: number, kind: 'safe' | 'mine' | 'guess', probability: 
 
 interface Settings {
     preset: PresetId
+    /** Cell shape, applied to every difficulty (each keeps its size and mine count). */
+    shape: Shape
     custom: GameConfig
     /** per-preset control preferences (click_to_flag, superchord, double-click time) */
     controls: Partial<Record<PresetId, Partial<Pick<GameConfig, 'clickToFlag' | 'superchord' | 'doubleClickTime'>>>>
@@ -54,13 +57,15 @@ const HISTORY_KEY = 'minesweeper:history'
 
 const defaultSettings: Settings = {
     preset: 'beginner',
-    custom: {...PRESETS.intermediate.config},
+    shape: 'square',
+    custom: {...PRESETS.intermediate.config, radius: 8},
     controls: {},
     zoom: 1,
 }
 
 export function statsKey(preset: PresetId, config: GameConfig): string {
-    return preset === 'custom' ? `custom ${describeConfig(config)} f${config.forgiveness}${config.goodFirstSelect ? ' safe' : ''}` : preset
+    if (preset === 'custom') return `custom ${describeConfig(config)} f${config.forgiveness}${config.goodFirstSelect ? ' safe' : ''}`
+    return config.shape === 'hex' ? `${preset} hex` : preset
 }
 
 const emptyStats = (): Stats => ({played: 0, won: 0, streak: 0, bestStreak: 0, bestTime: null, assistedPlayed: 0, assistedWon: 0})
@@ -90,13 +95,16 @@ export function useGame() {
     const history = ref<HistoryEntry[]>(load(HISTORY_KEY, []))
 
     const config = computed<GameConfig>(() => {
-        const base = settings.preset === 'custom' ? clampConfig(settings.custom) : PRESETS[settings.preset].config
+        const base = settings.preset === 'custom'
+            ? clampConfig({...settings.custom, shape: settings.shape})
+            : presetConfig(settings.preset, settings.shape)
         return {...base, ...settings.controls[settings.preset]}
     })
 
     const shared = decodeShare(location.hash)
     if (shared) {
         settings.preset = 'custom'
+        settings.shape = shared.config.shape ?? 'square'
         settings.custom = shared.config
     }
 
@@ -347,7 +355,7 @@ export function useGame() {
         const blob = new Blob([JSON.stringify(entry, null, 1)], {type: 'application/json'})
         const a = document.createElement('a')
         a.href = URL.createObjectURL(blob)
-        a.download = `minesweeper-${entry.config.width}x${entry.config.height}-${entry.seed}.json`
+        a.download = `minesweeper-${entry.config.shape === 'hex' ? `hex-r${entry.config.radius}` : `${entry.config.width}x${entry.config.height}`}-${entry.seed}.json`
         a.click()
         setTimeout(() => URL.revokeObjectURL(a.href), 1000)
     }
@@ -358,6 +366,7 @@ export function useGame() {
         if (!s) return
         const before = JSON.stringify(config.value)
         settings.preset = 'custom'
+        settings.shape = s.config.shape ?? 'square'
         settings.custom = s.config
         // a config change starts the new game from the watcher below; hand it the seed
         if (JSON.stringify(config.value) === before) newGame(s.seed)

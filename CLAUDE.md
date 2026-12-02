@@ -27,6 +27,14 @@ npm run fixtures   # regenerate parity fixtures with ../deepminesweeper/venv
   win when flags exactly match mines). Don't "fix" them without updating parity fixtures.
   The one deliberate change: `firstSelect(pos, rng)` relocates cleared mines on fixed-count
   boards (the Classic/density boards still delete them).
+- Cell shape (`GameConfig.shape`, `'square' | 'hex'`, absent = square). `topology.ts` owns the
+  cell list: square boards are width x height; hex boards are a hexagon of radius R
+  (`GameConfig.radius`, width = height = 2R + 1 derived by `clampConfig`, 3R(R+1)+1 cells, axial
+  coordinates in reading order). Use `topo.size`, never width * height, for cell counts; seeders
+  take a cell count. Engine and solver read neighbours only from the CSR adjacency, and
+  `HiddenBoardState.shape` carries the shape into the worker. Drawing uses `topo.row`/`topo.col2`
+  (half-cell columns); `GameBoard.vue` draws hex bevels/cursor/hint inside a clip-path.
+  Hex preset sizes and mine counts are in `HEX_SIZES` (calibrated to square win rates).
 - `src/solver/analyze.ts`: trivial rule → pair rule → exact enumeration (groups of cells with
   identical constraint sets, per-component DFS with a node budget, combined via convolution
   for fixed counts or a (p/(1-p))^k prior for density). Flags are untrusted by default.

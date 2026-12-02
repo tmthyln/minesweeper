@@ -14,11 +14,13 @@
  *  - `completed` is also true when the flags exactly match the mines.
  */
 import {type Rng, shuffle} from './rng'
-import {type Topology, topology} from './topology'
+import {type Shape, type Topology, topology} from './topology'
 
 export interface HiddenBoardState {
     width: number
     height: number
+    /** Cell shape; absent means square (the original game). */
+    shape?: Shape
     /** 1 where a cell is hidden and not flagged (board.py HiddenBoardState.openable_layout). */
     openable: Uint8Array
     flags: Uint8Array
@@ -29,6 +31,8 @@ export interface HiddenBoardState {
 export interface BoardOptions {
     /** Number of opened mines to allow before the game is failed (config.forgiveness). */
     forgiveness?: number
+    /** Cell shape (default square). */
+    shape?: Shape
 }
 
 export class SquareBoard {
@@ -53,11 +57,11 @@ export class SquareBoard {
     exploded = -1
 
     constructor(width: number, height: number, mines: Uint8Array, options: BoardOptions = {}) {
-        if (mines.length !== width * height) throw new RangeError('mine layout does not match board size')
-        this.topo = topology(width, height)
+        this.topo = topology(width, height, options.shape ?? 'square')
+        if (mines.length !== this.topo.size) throw new RangeError('mine layout does not match board size')
         this.width = width
         this.height = height
-        this.size = width * height
+        this.size = this.topo.size
         this.forgiveness = options.forgiveness ?? 0
         this.mines = mines
         this.proximity = this.topo.addNeighbors(mines)
@@ -101,7 +105,7 @@ export class SquareBoard {
             this.mines[c] = 0
         }
         if (relocate && removed) {
-            // Keep the mine count: move the cleared mines to random cells outside the 3x3.
+            // Keep the mine count: move the cleared mines to random cells outside the cleared area.
             // (The original simply deleted them; the Classic preset still does.)
             const spots: number[] = []
             for (let i = 0; i < this.size; i++) if (!this.mines[i] && !cleared.includes(i)) spots.push(i)
@@ -205,7 +209,7 @@ export class SquareBoard {
             openable[i] = !this.open[i] && !this.flags[i] ? 1 : 0
             proximity[i] = this.open[i] ? this.proximity[i] : 0
         }
-        return {width: this.width, height: this.height, openable, flags: this.flags.slice(), proximity}
+        return {width: this.width, height: this.height, shape: this.topo.shape, openable, flags: this.flags.slice(), proximity}
     }
 
     // ---------------------------------------------------------------- statistics
