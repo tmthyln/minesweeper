@@ -17,7 +17,8 @@ const props = defineProps<{
     flagMode: boolean
 }>()
 
-const CODE_HIDDEN = 9, CODE_FLAG = 10, CODE_BLAST = 11, CODE_MINE = 12, CODE_WRONG = 13
+/** Cell codes: 0-12 are open numbers (triangles have up to 12 neighbours), then these. */
+const CODE_HIDDEN = 20, CODE_FLAG = 21, CODE_BLAST = 22, CODE_MINE = 23, CODE_WRONG = 24
 
 const s = props.session
 const board = computed(() => {
@@ -228,7 +229,7 @@ const cursorLabel = computed(() => {
     const i = cursor.value
     if (i < 0 || !keyboardMode.value) return ''
     const code = codes.value[i]
-    const what = code <= 8 ? (code === 0 ? 'open, empty' : `open, ${code}`)
+    const what = code <= 12 ? (code === 0 ? 'open, empty' : `open, ${code}`)
         : code === CODE_FLAG ? 'flagged' : code === CODE_HIDDEN ? 'hidden' : 'mine'
     return `${cellName(board.value.topo, i)}: ${what}`
 })
@@ -258,6 +259,7 @@ function pctLabel(p: number): string {
 // ---------------------------------------------------------------- layout
 
 const isHex = computed(() => s.game.value.config.shape === 'hex')
+const isTri = computed(() => s.game.value.config.shape === 'tri')
 
 /** Pointy-top hexagon in a cellSize-wide box, scaled by k about its centre (k = 1 tiles exactly). */
 function hexPoints(k: number): string {
@@ -268,29 +270,64 @@ const HEX_TILE = `polygon(${hexPoints(0.92)})`
 const HEX_GROUND = `polygon(${hexPoints(1)})`
 const HEX_RING = `polygon(evenodd, ${hexPoints(0.9)}, ${hexPoints(0.66)})`
 
-/** Board grid: squares are a plain grid; hexes use half-cell columns so rows can be indented. */
+/**
+ * Equilateral triangle in a cellSize x (cellSize * √3/2) box, scaled by k about its centre, which
+ * is also its incentre, so scaling insets every edge by the same amount.
+ */
+function triPoints(up: boolean, k: number): string {
+    const cy = up ? 200 / 3 : 100 / 3
+    const p = (x: number, y: number) => `${(50 + (x - 50) * k).toFixed(2)}% ${(cy + (y - cy) * k).toFixed(2)}%`
+    return (up ? [p(50, 0), p(100, 100), p(0, 100)] : [p(0, 0), p(100, 0), p(50, 100)]).join(', ')
+}
+
+function triVars(w: number): Record<string, string> {
+    const edge = 1 - 0.6 / (w / (2 * Math.sqrt(3))) // 0.6 px in from each edge
+    const out: Record<string, string> = {}
+    for (const [name, up] of [['up', true], ['down', false]] as const) {
+        out[`--tri-tile-${name}`] = `polygon(${triPoints(up, 0.86)})`
+        out[`--tri-ground-${name}`] = `polygon(${triPoints(up, 1)})`
+        out[`--tri-ring-${name}`] = `polygon(evenodd, ${triPoints(up, 0.84)}, ${triPoints(up, 0.5)})`
+        out[`--tri-edge-${name}`] = `polygon(evenodd, ${triPoints(up, 1)}, ${triPoints(up, edge)})`
+    }
+    return out
+}
+
+/**
+ * Board grid: squares are a plain grid; hexes and triangles use half-cell columns so hex rows can
+ * be indented and neighbouring triangles can overlap by half.
+ */
 const boardStyle = computed(() => {
     const topo = board.value.topo
     const w = props.cellSize
+    if (isTri.value) {
+        const h = (w * Math.sqrt(3)) / 2
+        return {
+            '--cell': `${w}px`,
+            '--cell-h': `${h}px`,
+            ...triVars(w),
+            gridTemplateColumns: `repeat(${topo.cols2}, ${w / 2}px)`,
+            gridTemplateRows: `repeat(${topo.rows}, ${h}px)`,
+        }
+    }
     if (!isHex.value) return {'--cell': `${w}px`, gridTemplateColumns: `repeat(${topo.cols2 / 2}, var(--cell))`}
     const h = (w * 2) / Math.sqrt(3)
     return {
         '--cell': `${w}px`,
         '--cell-h': `${h}px`,
-        '--hex-tile': HEX_TILE,
-        '--hex-ground': HEX_GROUND,
-        '--hex-ring': HEX_RING,
+        '--poly-tile': HEX_TILE,
+        '--poly-ground': HEX_GROUND,
+        '--poly-ring': HEX_RING,
         // a 0.6 px outline inside each opened hex; neighbours together draw a ~1 px grid line
-        '--hex-edge': `polygon(evenodd, ${hexPoints(1)}, ${hexPoints(1 - (2 * 0.6) / w)})`,
+        '--poly-edge': `polygon(evenodd, ${hexPoints(1)}, ${hexPoints(1 - (2 * 0.6) / w)})`,
         gridTemplateColumns: `repeat(${topo.cols2}, ${w / 2}px)`,
         gridTemplateRows: `repeat(${topo.rows}, ${h * 0.75}px)`,
         paddingBottom: `${6 + h * 0.25}px`,
     }
 })
 
-/** Grid placement of each cell (hex only). */
+/** Grid placement of each cell (hex and triangle). */
 const placement = computed(() => {
-    if (!isHex.value) return null
+    if (!isHex.value && !isTri.value) return null
     const topo = board.value.topo
     return Array.from({length: topo.size}, (_, i) => ({gridColumn: `${1 + topo.col2[i]} / span 2`, gridRow: `${1 + topo.row[i]}`}))
 })
@@ -311,7 +348,13 @@ function cellStyle(i: number) {
 const pressedSet = computed(() => new Set(pressed.value))
 const hintCell = computed(() => s.hint.value?.cell ?? -1)
 const hintKind = computed(() => s.hint.value?.kind ?? '')
-const showPct = computed(() => props.cellSize >= 26)
+const showPct = computed(() => props.cellSize >= (isTri.value ? 44 : 26))
+/** Triangles: which way each cell points (null on other shapes). */
+const upward = computed(() => {
+    if (!isTri.value) return null
+    const topo = board.value.topo
+    return Array.from({length: topo.size}, (_, i) => topo.up(i))
+})
 
 defineExpose({focus: () => root.value?.focus()})
 </script>
@@ -320,12 +363,12 @@ defineExpose({focus: () => root.value?.focus()})
   <div
     ref="root"
     class="board"
-    :class="{over: session.game.value.over, classic: session.game.value.config.clickToFlag, 'kbd': keyboardMode, hex: isHex}"
+    :class="{over: session.game.value.over, classic: session.game.value.config.clickToFlag, 'kbd': keyboardMode, hex: isHex, tri: isTri, poly: isHex || isTri}"
     :style="boardStyle"
     tabindex="0"
     role="application"
     aria-roledescription="minefield"
-    :aria-label="`${isHex ? `Hexagonal minefield, radius ${session.game.value.config.radius}` : `Minefield, ${session.game.value.config.width} by ${session.game.value.config.height}`}. Arrow keys move, Enter opens, F flags, C chords.`"
+    :aria-label="`${isHex ? `Hexagonal minefield, radius ${session.game.value.config.radius}` : `${isTri ? 'Triangular minefield' : 'Minefield'}, ${session.game.value.config.width} by ${session.game.value.config.height}`}. Arrow keys move, Enter opens, F flags, C chords.`"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -341,13 +384,15 @@ defineExpose({focus: () => root.value?.focus()})
       :data-i="i"
       class="cell"
       :class="[
-        code <= 8 ? `open n${code}` : '',
+        code <= 12 ? `open n${code}` : '',
+        upward ? (upward[i] ? 'up' : 'down') : '',
         {
-          hidden: code === 9,
-          flag: code === 10,
-          blast: code === 11,
-          mine: code === 12,
-          wrong: code === 13,
+          wide: code >= 10 && code <= 12,
+          hidden: code === CODE_HIDDEN,
+          flag: code === CODE_FLAG,
+          blast: code === CODE_BLAST,
+          mine: code === CODE_MINE,
+          wrong: code === CODE_WRONG,
           pressed: pressedSet.has(i),
           cursor: cursor === i && keyboardMode,
           hint: hintCell === i,
@@ -357,11 +402,11 @@ defineExpose({focus: () => root.value?.focus()})
       ]"
       :style="cellStyle(i)"
     >
-      <template v-if="code >= 1 && code <= 8">
+      <template v-if="code >= 1 && code <= 12">
         {{ code }}
       </template>
       <svg
-        v-else-if="code === 10 || code === 13"
+        v-else-if="code === CODE_FLAG || code === CODE_WRONG"
         class="glyph"
         viewBox="0 0 24 24"
         aria-hidden="true"
@@ -380,7 +425,7 @@ defineExpose({focus: () => root.value?.focus()})
           stroke-linejoin="round"
         />
         <path
-          v-if="code === 13"
+          v-if="code === CODE_WRONG"
           d="M4 4l16 16M20 4L4 20"
           stroke="var(--blast)"
           stroke-width="2.4"
@@ -388,7 +433,7 @@ defineExpose({focus: () => root.value?.focus()})
         />
       </svg>
       <svg
-        v-else-if="code === 11 || code === 12"
+        v-else-if="code === CODE_BLAST || code === CODE_MINE"
         class="glyph"
         viewBox="0 0 24 24"
         aria-hidden="true"
@@ -413,7 +458,7 @@ defineExpose({focus: () => root.value?.focus()})
         />
       </svg>
       <span
-        v-else-if="code === 9 && showPct && probabilityOf(i) >= 0"
+        v-else-if="code === CODE_HIDDEN && showPct && probabilityOf(i) >= 0"
         class="pct"
       >{{ pctLabel(probabilityOf(i)) }}</span>
     </div>
@@ -524,6 +569,10 @@ defineExpose({focus: () => root.value?.focus()})
 .n6 { color: var(--n6); }
 .n7 { color: var(--n7); }
 .n8 { color: var(--n8); }
+.n9 { color: var(--n9); }
+.n10 { color: var(--n10); }
+.n11 { color: var(--n11); }
+.n12 { color: var(--n12); }
 
 /* Odds overlay: tint the tile, keep its bevel. */
 .cell.hidden.heat {
@@ -568,79 +617,117 @@ defineExpose({focus: () => root.value?.focus()})
 }
 
 /*
- * Hexagons: cells are clipped to a hexagon, so bevels, the cursor and the hint ring are drawn
+ * Hexagons and triangles: cells are clipped to their polygon, so bevels, the cursor and the hint ring are drawn
  * inside the shape rather than with box shadows and outlines (which the clip would cut off).
  * Hidden tiles are inset to leave a slate seam; opened ground tiles exactly.
  */
-.hex .cell {
+.poly .cell {
   height: var(--cell-h);
   font-size: calc(var(--cell) * 0.52);
-  clip-path: var(--hex-ground);
+  clip-path: var(--poly-ground);
 }
 
-.hex .cell.hidden,
-.hex .cell.flag {
+.poly .cell.hidden,
+.poly .cell.flag {
   --face: linear-gradient(160deg, var(--tile-hi), var(--tile) 30%, var(--tile) 70%, var(--tile-lo));
   background: var(--face);
   box-shadow: none;
-  clip-path: var(--hex-tile);
+  clip-path: var(--poly-tile);
 }
 
-.hex .cell.hidden:hover {
+.poly .cell.hidden:hover {
   background: linear-gradient(var(--tile-hover), var(--tile-hover));
 }
 
-.hex .cell.hidden.heat {
+.poly .cell.hidden.heat {
   background: linear-gradient(var(--heat), var(--heat)), var(--face);
 }
 
-.hex .cell.pressed {
+.poly .cell.pressed {
   background: var(--paper-dim);
-  clip-path: var(--hex-tile);
+  clip-path: var(--poly-tile);
 }
 
-.hex .cell.open,
-.hex .cell.blast,
-.hex .cell.mine,
-.hex .cell.wrong {
+.poly .cell.open,
+.poly .cell.blast,
+.poly .cell.mine,
+.poly .cell.wrong {
   box-shadow: none;
 }
 
-.hex .cell.cursor {
+.poly .cell.cursor {
   outline: none;
 }
 
 /* Opened ground draws its own grid line (the square grid uses an inset shadow, which a clip-path
    would cut off). The cursor ring replaces it on the cursor cell. */
-.hex .cell.open:not(.cursor)::before,
-.hex .cell.blast:not(.cursor)::before,
-.hex .cell.mine:not(.cursor)::before,
-.hex .cell.wrong:not(.cursor)::before {
+.poly .cell.open:not(.cursor)::before,
+.poly .cell.blast:not(.cursor)::before,
+.poly .cell.mine:not(.cursor)::before,
+.poly .cell.wrong:not(.cursor)::before {
   content: "";
   position: absolute;
   inset: 0;
   background: var(--grid);
-  clip-path: var(--hex-edge);
+  clip-path: var(--poly-edge);
   pointer-events: none;
 }
 
-.hex .cell.cursor::before,
-.hex .cell.hint::after {
+.poly .cell.cursor::before,
+.poly .cell.hint::after {
   content: "";
   position: absolute;
   inset: 0;
   border: 0;
   border-radius: 0;
-  clip-path: var(--hex-ring);
+  clip-path: var(--poly-ring);
   pointer-events: none;
 }
 
-.hex .cell.cursor::before {
+.poly .cell.cursor::before {
   background: var(--focus);
 }
 
-.hex .cell.hint::after {
+.poly .cell.hint::after {
   background: var(--hint-ring);
+}
+
+/*
+ * Triangles point up or down and overlap their neighbours by half a cell. Content sits at the
+ * triangle's centre, a third of the way in from its base, and is sized to the inscribed circle.
+ */
+.tri .cell.up {
+  --poly-tile: var(--tri-tile-up);
+  --poly-ground: var(--tri-ground-up);
+  --poly-ring: var(--tri-ring-up);
+  --poly-edge: var(--tri-edge-up);
+  padding-top: calc(var(--cell-h) / 3);
+}
+
+.tri .cell.down {
+  --poly-tile: var(--tri-tile-down);
+  --poly-ground: var(--tri-ground-down);
+  --poly-ring: var(--tri-ring-down);
+  --poly-edge: var(--tri-edge-down);
+  padding-bottom: calc(var(--cell-h) / 3);
+}
+
+.tri .cell {
+  font-size: calc(var(--cell) * 0.38);
+}
+
+.tri .cell.wide {
+  font-size: calc(var(--cell) * 0.31);
+  letter-spacing: -0.04em;
+}
+
+.tri .glyph {
+  width: calc(var(--cell) * 0.34);
+  height: calc(var(--cell) * 0.34);
+}
+
+.tri .pct {
+  font-size: calc(var(--cell) * 0.19);
 }
 
 .sr-only {

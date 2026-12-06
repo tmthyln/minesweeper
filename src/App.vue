@@ -17,6 +17,7 @@ const presetName = (id: PresetId) => (id === 'custom' ? 'Custom' : PRESETS[id].n
 const shapes = [
     {id: 'square', label: 'Square', title: 'Square cells, 8 neighbours', icon: 'M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z'},
     {id: 'hex', label: 'Hex', title: 'Hexagonal cells, 6 neighbours', icon: 'M10 1.5l7.4 4.25v8.5L10 18.5l-7.4-4.25v-8.5z'},
+    {id: 'tri', label: 'Triangle', title: 'Triangular cells, 12 neighbours', icon: 'M10 1.8l4.15 6.8h-8.3zM5.5 9.8l3.83 6.8H1.68zM14.5 9.8l3.82 6.8h-7.64zM6.18 9.58h7.65L10 16.2z'},
 ] as const
 
 const minesLeft = computed(() => {
@@ -71,6 +72,7 @@ onBeforeUnmount(() => {
 /** Board extent in cell widths: hex rows overlap by a quarter of a cell's height. */
 const extent = computed(() => {
     const topo = game.value.board.topo
+    if (topo.shape === 'tri') return {w: topo.cols2 / 2, h: (Math.sqrt(3) / 2) * topo.rows}
     if (topo.shape !== 'hex') return {w: topo.cols2 / 2, h: topo.rows}
     return {w: topo.cols2 / 2, h: (2 / Math.sqrt(3)) * (0.75 * topo.rows + 0.25)}
 })
@@ -79,8 +81,10 @@ const cellSize = computed(() => {
     const {w: width, h: height} = extent.value
     const fitW = (avail.value.w - 12) / width
     const fitH = (avail.value.h - 170) / height
-    const fit = Math.floor(Math.min(fitW, Math.max(fitH, 22), 46))
-    return Math.max(14, Math.round(fit * settings.zoom))
+    // a triangle is half a cell wide, so it gets a larger side to stay as easy to hit
+    const k = game.value.config.shape === 'tri' ? 1.5 : 1
+    const fit = Math.floor(Math.min(fitW, Math.max(fitH, 22 * k), 46 * k))
+    return Math.max(Math.round(14 * k), Math.round(fit * settings.zoom))
 })
 
 // ---------------------------------------------------------------- touch flag mode
@@ -268,7 +272,7 @@ const tabs = [
         </div>
 
         <p class="stats">
-          <span><b>{{ stats.won }}</b> won of <b>{{ stats.played }}</b> on {{ presetName(settings.preset) }}{{ settings.shape === 'hex' ? ' (hex)' : '' }}</span>
+          <span><b>{{ stats.won }}</b> won of <b>{{ stats.played }}</b> on {{ presetName(settings.preset) }}{{ settings.shape === 'square' ? '' : ` (${settings.shape === 'tri' ? 'triangles' : settings.shape})` }}</span>
           <span
             v-if="stats.assistedPlayed"
             title="All games on this difficulty, including ones played with hints, odds or autoplay"

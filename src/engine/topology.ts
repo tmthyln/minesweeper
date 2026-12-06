@@ -11,12 +11,17 @@
  * middle. Cells use axial coordinates (q, r) with |q|, |r|, |q + r| <= R; neighbours run
  * clockwise from the east: E, SE, SW, W, NW, NE.
  *
+ * Triangle: a width x height grid of triangles, index = y * width + x, pointing up where x + y
+ * is even and down where it is odd. Each triangle touches 12 others: 3 across its edges and 9
+ * more at its corners (5 in the row its base faces, 4 beside it, 3 beyond its apex).
+ *
  * For drawing, every cell also has a row and a column in half-cell units (`col2`): squares sit
- * at col2 = 2x, and a hex row is indented half a cell per row away from the middle.
+ * at col2 = 2x, a hex row is indented half a cell per row away from the middle, and triangles
+ * (each two half-cells wide) overlap their neighbours by half, so they sit at col2 = x.
  */
-export type Shape = 'square' | 'hex'
+export type Shape = 'square' | 'hex' | 'tri'
 
-export const SHAPES: readonly Shape[] = ['square', 'hex']
+export const SHAPES: readonly Shape[] = ['square', 'hex', 'tri']
 
 const SQUARE: ReadonlyArray<readonly [number, number]> = [
     [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1],
@@ -24,10 +29,19 @@ const SQUARE: ReadonlyArray<readonly [number, number]> = [
 const HEX_AXIAL: ReadonlyArray<readonly [number, number]> = [
     [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1],
 ]
+/** Triangle neighbours as (dx, dy) for an up-pointing triangle; a down triangle mirrors dy. */
+const TRI_UP: ReadonlyArray<readonly [number, number]> = [
+    [1, 0], [2, 0], [2, 1], [1, 1], [0, 1], [-1, 1], [-2, 1], [-2, 0], [-1, 0], [-1, -1], [0, -1], [1, -1],
+]
 
 /** Largest number of neighbours a cell can have. */
 export function maxDegree(shape: Shape): number {
-    return shape === 'hex' ? 6 : 8
+    return shape === 'hex' ? 6 : shape === 'tri' ? 12 : 8
+}
+
+/** Triangles: does the cell at (x, y) point up? */
+export function pointsUp(x: number, y: number): boolean {
+    return (x + y) % 2 === 0
 }
 
 /** Cells in a hexagonal board of radius R. */
@@ -74,6 +88,21 @@ export class Topology {
             }
             this.rows = 2 * R + 1
             this.cols2 = 4 * R + 2
+        } else if (shape === 'tri') {
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    cells.push([y, x])
+                    const flip = pointsUp(x, y) ? 1 : -1
+                    const ns: number[] = []
+                    for (const [dx, dy] of TRI_UP) {
+                        const nx = x + dx, ny = y + dy * flip
+                        if (nx >= 0 && nx < width && ny >= 0 && ny < height) ns.push(ny * width + nx)
+                    }
+                    neighbors.push(ns)
+                }
+            }
+            this.rows = height
+            this.cols2 = width + 1
         } else {
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < width; x++) {
@@ -118,7 +147,12 @@ export class Topology {
         return this.at[row * this.cols2 + col2]
     }
 
-    /** Square boards only: index of (x, y). */
+    /** Triangles: does cell i point up? */
+    up(i: number): boolean {
+        return pointsUp(i % this.width, Math.floor(i / this.width))
+    }
+
+    /** Square and triangle boards: index of (x, y). */
     index(x: number, y: number): number {
         return y * this.width + x
     }

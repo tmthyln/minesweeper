@@ -58,7 +58,7 @@ function randomPosition(seed: number, w: number, h: number, mines: number, opens
 }
 
 describe('analyze: soundness', () => {
-    it.each<Shape>(['square', 'hex'])('never marks a mine safe or a safe cell as a mine (%s)', shape => {
+    it.each<Shape>(['square', 'hex', 'tri'])('never marks a mine safe or a safe cell as a mine (%s)', shape => {
         let checked = 0
         for (let seed = 1; seed <= 150; seed++) {
             const id = (['beginner', 'intermediate', 'expert'] as const)[seed % 3]
@@ -144,6 +144,18 @@ describe('analyze: exact probabilities', () => {
 
     it('matches brute force on hex boards (density prior)', () => {
         const {compared, probabilistic} = check('density', 5, 5, 5, 'hex')
+        expect(compared).toBeGreaterThan(200)
+        expect(probabilistic).toBeGreaterThan(20)
+    })
+
+    it('matches brute force on triangle boards (fixed count)', () => {
+        const {compared, probabilistic} = check('count', 6, 4, 6, 'tri') // 24 cells
+        expect(compared).toBeGreaterThan(200)
+        expect(probabilistic).toBeGreaterThan(20)
+    })
+
+    it('matches brute force on triangle boards (density prior)', () => {
+        const {compared, probabilistic} = check('density', 6, 4, 5, 'tri')
         expect(compared).toBeGreaterThan(200)
         expect(probabilistic).toBeGreaterThan(20)
     })

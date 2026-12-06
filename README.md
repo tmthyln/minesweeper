@@ -40,6 +40,21 @@ version, with mines set so the solver wins about as often (400–600 games each)
 
 At the same density, hex boards are noticeably easier for the solver than square ones.
 
+**Triangular boards.** The Triangle switch fills the same rectangle-like outline with
+alternating up and down triangles. Each touches 12 others, 3 across its edges and 9 at its
+corners, so numbers run 0–12. Boards are sized by width and height in triangles, and the mine
+counts are calibrated the same way (500 games each, same seeds for both shapes):
+
+| Difficulty   | Triangle board       | Solver wins (triangles) | Solver wins (square) |
+|--------------|----------------------|-------------------------|----------------------|
+| Beginner     | 13 × 7, 10 mines     | 97%                     | 95%                  |
+| Intermediate | 22 × 12, 43 mines    | 89%                     | 90%                  |
+| Expert       | 39 × 12, 107 mines   | 50%                     | 50%                  |
+| Classic      | 53 × 18, 21%         | 28%                     | 30%                  |
+
+With 12 overlapping neighbourhoods the exact solver stays fast: the slowest step across these
+runs was 16 ms.
+
 The PyTorch `deep` agent isn't ported: in the original it was an untrained stub that returned no actions.
 
 ## Solver results
@@ -76,7 +91,7 @@ npm run fixtures     # regenerate test/fixtures/parity.json from ../deepmineswee
 
 ```
 src/engine/     board, seeders, actions, game state machine, presets (Phase 1),
-                topology.ts (cell lists and adjacency for square and hexagon boards)
+                topology.ts (cell lists and adjacency for square, hexagon and triangle boards)
 src/solver/     classicRules.ts (Phase 1 port), analyze.ts (Phase 3 solver),
                 agents.ts, simulate.ts, worker.ts + client.ts (Web Worker)
 src/components/ GameBoard and the Assist / Solver lab / Settings / History panels

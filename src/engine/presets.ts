@@ -56,10 +56,24 @@ export const HEX_SIZES: Record<Exclude<PresetId, 'custom'>, Pick<GameConfig, 'ra
     classic: {radius: 17, mineModel: {kind: 'density', probability: 0.22}}, // 919 cells
 }
 
+/**
+ * Triangle versions of the presets: about as many cells as the square board in a similar
+ * outline (a triangle is half a cell wide and 0.87 of one tall), with mines set so the solver
+ * wins about as often as on the square board (within ~3 points over 500 games).
+ */
+export const TRI_SIZES: Record<Exclude<PresetId, 'custom'>, Pick<GameConfig, 'width' | 'height' | 'mineModel'>> = {
+    beginner: {width: 13, height: 7, mineModel: {kind: 'count', mines: 10}}, // 91 cells
+    intermediate: {width: 22, height: 12, mineModel: {kind: 'count', mines: 43}}, // 264 cells
+    expert: {width: 39, height: 12, mineModel: {kind: 'count', mines: 107}}, // 468 cells
+    classic: {width: 53, height: 18, mineModel: {kind: 'density', probability: 0.21}}, // 954 cells
+}
+
 /** A preset's config for the chosen cell shape. */
 export function presetConfig(id: Exclude<PresetId, 'custom'>, shape: Shape): GameConfig {
     const base = PRESETS[id].config
-    return shape === 'hex' ? clampConfig({...base, ...HEX_SIZES[id], shape}) : {...base, shape}
+    if (shape === 'hex') return clampConfig({...base, ...HEX_SIZES[id], shape})
+    if (shape === 'tri') return clampConfig({...base, ...TRI_SIZES[id], shape})
+    return {...base, shape}
 }
 
 /** Number of cells on the board. */
@@ -70,6 +84,7 @@ export function cellCount(c: GameConfig): number {
 export function describeConfig(c: GameConfig): string {
     const mines = c.mineModel.kind === 'count' ? `${c.mineModel.mines} mines` : `${Math.round(c.mineModel.probability * 100)}% density`
     if (c.shape === 'hex') return `Hex radius ${c.radius} · ${mines}`
+    if (c.shape === 'tri') return `Triangles ${c.width} × ${c.height} · ${mines}`
     return `${c.width} × ${c.height} · ${mines}`
 }
 

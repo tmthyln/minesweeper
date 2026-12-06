@@ -65,7 +65,7 @@ const defaultSettings: Settings = {
 
 export function statsKey(preset: PresetId, config: GameConfig): string {
     if (preset === 'custom') return `custom ${describeConfig(config)} f${config.forgiveness}${config.goodFirstSelect ? ' safe' : ''}`
-    return config.shape === 'hex' ? `${preset} hex` : preset
+    return config.shape && config.shape !== 'square' ? `${preset} ${config.shape}` : preset
 }
 
 const emptyStats = (): Stats => ({played: 0, won: 0, streak: 0, bestStreak: 0, bestTime: null, assistedPlayed: 0, assistedWon: 0})
@@ -198,7 +198,8 @@ export function useGame() {
     }, 250)
     const elapsed = computed(() => {
         void tick.value
-        return game.value.elapsed(now.value)
+        // `now` refreshes every 250 ms, so it can lag the first move's timestamp
+        return Math.max(0, game.value.elapsed(now.value))
     })
 
     // ------------------------------------------------------------------ assists
@@ -355,7 +356,7 @@ export function useGame() {
         const blob = new Blob([JSON.stringify(entry, null, 1)], {type: 'application/json'})
         const a = document.createElement('a')
         a.href = URL.createObjectURL(blob)
-        a.download = `minesweeper-${entry.config.shape === 'hex' ? `hex-r${entry.config.radius}` : `${entry.config.width}x${entry.config.height}`}-${entry.seed}.json`
+        a.download = `minesweeper-${entry.config.shape === 'hex' ? `hex-r${entry.config.radius}` : `${entry.config.shape === 'tri' ? 'tri-' : ''}${entry.config.width}x${entry.config.height}`}-${entry.seed}.json`
         a.click()
         setTimeout(() => URL.revokeObjectURL(a.href), 1000)
     }
