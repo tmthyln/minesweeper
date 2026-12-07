@@ -53,6 +53,20 @@ ctx.onmessage = (e: MessageEvent<Request>) => {
                 post({id: req.id, type: 'bench-done', summary: summarize(results)})
                 break
             }
+            case 'sims': {
+                let batch: SimResult[] = [], first = 0, lastPost = performance.now()
+                for (let k = 0; k < req.games; k++) {
+                    batch.push(simulate(req.config, req.startSeed + k, req.agent, {options: req.options}))
+                    if (performance.now() - lastPost > 250 && k + 1 < req.games) {
+                        post({id: req.id, type: 'sims-progress', first, results: batch})
+                        first = k + 1
+                        batch = []
+                        lastPost = performance.now()
+                    }
+                }
+                post({id: req.id, type: 'sims-done', first, results: batch})
+                break
+            }
         }
     } catch (err) {
         post({id: req.id, type: 'error', message: err instanceof Error ? err.message : String(err)})

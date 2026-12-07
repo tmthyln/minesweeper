@@ -2,28 +2,16 @@
 import {onBeforeUnmount, ref} from 'vue'
 import {type GameSession} from '../composables/useGame'
 import {describeConfig} from '../engine/presets'
-import {type AgentId} from '../solver/agents'
-import {type AnalyzeOptions} from '../solver/analyze'
 import {type BenchHandle, runBenchmark} from '../solver/client'
 import {type BenchSummary} from '../solver/simulate'
+import {SWEEP_AGENTS, type SweepAgent} from '../solver/sweep'
+import SweepPanel from './SweepPanel.vue'
 
 const props = defineProps<{session: GameSession}>()
 const {config} = props.session
 
-interface Tier {
-    id: string
-    name: string
-    agent: AgentId
-    options?: Partial<AnalyzeOptions>
-}
-
-const tiers: Tier[] = [
-    {id: 'strategic', name: 'Original rules (never guesses)', agent: 'strategic'},
-    {id: 'trivial', name: 'Original rules + guessing', agent: 'solver', options: {level: 'trivial'}},
-    {id: 'pair', name: '+ pair rule', agent: 'solver', options: {level: 'pair'}},
-    {id: 'exact', name: '+ exact odds (full solver)', agent: 'solver', options: {level: 'exact'}},
-    {id: 'random', name: 'Random clicks', agent: 'random'},
-]
+type Tier = SweepAgent
+const tiers = SWEEP_AGENTS
 
 interface Row {
     tier: Tier
@@ -184,6 +172,8 @@ const pct = (v: number) => `${(v * 100).toFixed(1)}%`
         </div>
       </div>
     </section>
+
+    <SweepPanel :session="session" />
   </div>
 </template>
 

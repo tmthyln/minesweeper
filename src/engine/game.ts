@@ -56,7 +56,10 @@ export class Game {
     version = 0
 
     /** Control settings (clickToFlag, superchord, doubleClickTime) may change mid-game. */
-    constructor(public config: GameConfig, seed: number = randomSeed()) {
+    config: GameConfig
+
+    constructor(config: GameConfig, seed: number = randomSeed()) {
+        this.config = config
         this.seed = seed >>> 0
         const cells = topology(config.width, config.height, config.shape).size
         const mines = seederFor(config.mineModel)(cells, mulberry32(this.seed))

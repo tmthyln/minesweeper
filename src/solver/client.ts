@@ -7,7 +7,8 @@ import {type GameConfig} from '../engine/game'
 import {type MineModel} from '../engine/seeders'
 import {type AgentId} from './agents'
 import {type AnalysisSummary, type Request, type Response, type WireOptions} from './protocol'
-import {type BenchSummary} from './simulate'
+import {type BenchSummary, type SimResult} from './simulate'
+import {type SweepRun, type SweepTask, sweepTasks} from './sweep'
 
 type StepResponse = Extract<Response, {type: 'step'}>
 
@@ -102,6 +103,81 @@ export function runBenchmark(
         }
         const req: Request = {id: 1, type: 'bench', config, agent, games, startSeed: Math.floor(Math.random() * 1e9), options}
         worker.postMessage(req)
+    })
+    return {done, cancel}
+}
+
+/** Workers for a sweep: all cores but one (for the page), at most 12. */
+export function sweepWorkers(): number {
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4
+    return Math.max(1, Math.min(12, cores - 1))
+}
+
+export interface SweepHandle {
+    done: Promise<void>
+    cancel: () => void
+}
+
+/**
+ * Runs a sweep's tasks on a pool of workers; each worker takes the next task when it finishes
+ * one. `onResults` gets every batch of finished games as it arrives. Cancelling terminates
+ * the workers (results already delivered stay).
+ */
+export function runSweep(
+    run: SweepRun, workers: number,
+    onResults: (task: SweepTask, first: number, results: SimResult[]) => void,
+): SweepHandle {
+    const {spec, points} = run
+    const tasks = sweepTasks(points.length, spec.agents.length, spec.games, workers)
+    const pool: Worker[] = []
+    let cancel = () => {}
+    const done = new Promise<void>((resolve, reject) => {
+        let next = 0, active = 0, failed = false
+        const stopAll = () => pool.forEach(w => w.terminate())
+        cancel = () => {
+            failed = true
+            stopAll()
+            reject(new Error('cancelled'))
+        }
+        const fail = (message: string) => {
+            if (failed) return
+            failed = true
+            stopAll()
+            reject(new Error(message))
+        }
+        const feed = (w: Worker) => {
+            if (failed) return
+            if (next >= tasks.length) {
+                w.terminate()
+                if (--active === 0) resolve()
+                return
+            }
+            const id = next++
+            const t = tasks[id]
+            const a = spec.agents[t.agent]
+            const req: Request = {
+                id, type: 'sims', config: points[t.point].config, agent: a.agent, options: a.options,
+                games: t.count, startSeed: spec.startSeed + t.first,
+            }
+            w.postMessage(req)
+        }
+        const n = Math.max(1, Math.min(workers, tasks.length))
+        if (!tasks.length) resolve()
+        for (let k = 0; k < n; k++) {
+            const w = spawn()
+            pool.push(w)
+            active++
+            w.onmessage = (e: MessageEvent<Response>) => {
+                const r = e.data
+                if (r.type === 'sims-progress' || r.type === 'sims-done') {
+                    const t = tasks[r.id]
+                    onResults(t, t.first + r.first, r.results)
+                    if (r.type === 'sims-done') feed(w)
+                } else if (r.type === 'error') fail(r.message)
+            }
+            w.onerror = e => fail(e.message || 'sweep worker failed')
+            feed(w)
+        }
     })
     return {done, cancel}
 }

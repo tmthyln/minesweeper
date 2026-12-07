@@ -63,7 +63,14 @@ export class Topology {
     /** Cell at (col2, row) of the drawing grid, -1 where there is none. */
     private readonly at: Int32Array
 
-    constructor(readonly width: number, readonly height: number, readonly shape: Shape = 'square') {
+    readonly width: number
+    readonly height: number
+    readonly shape: Shape
+
+    constructor(width: number, height: number, shape: Shape = 'square') {
+        this.width = width
+        this.height = height
+        this.shape = shape
         const cells: [number, number][] = [] // (row, col2)
         const neighbors: number[][] = []
         if (shape === 'hex') {

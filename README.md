@@ -74,6 +74,22 @@ frontier propagation runs about 4× faster than the original convolution rules.
 `test/solver.test.ts` checks that certainties are never wrong (150 games) and that
 probabilities match brute-force enumeration to 1e-9 under both mine models.
 
+## Density sweeps
+
+The Solver lab's **Density sweep** plays the chosen agents and rule tiers across a range of mine
+densities (or a list of mine counts) on the current board, in a pool of Web Workers, one per
+core. Every agent plays the same seeds at each point, so the comparison is paired. It charts the
+win rate with 95% Wilson intervals, the share of the board cleared, and guesses per game, and
+exports CSV or JSON (the JSON includes each game's outcome). Results last until the page is
+reloaded; saving them waits on persistent storage (#6).
+
+For large runs, the same sweep runs headlessly on worker threads:
+
+```bash
+npm run sweep -- --preset expert --from 0.1 --to 0.25 --step 0.01 --games 1000 --out runs/expert
+npm run sweep -- --preset beginner --shape hex --mines 8,10,12,14,16 --agents pair,exact
+```
+
 ## Development
 
 ```bash
@@ -85,6 +101,7 @@ npm run typecheck
 npm run build
 npm run deploy       # wrangler deploy (production, minesweeper.timothylin.me)
 npm run fixtures     # regenerate test/fixtures/parity.json from ../deepminesweeper
+npm run sweep -- ...  # headless density sweep; options in scripts/sweep.ts
 ```
 
 ## Layout
@@ -93,9 +110,10 @@ npm run fixtures     # regenerate test/fixtures/parity.json from ../deepmineswee
 src/engine/     board, seeders, actions, game state machine, presets (Phase 1),
                 topology.ts (cell lists and adjacency for square, hexagon and triangle boards)
 src/solver/     classicRules.ts (Phase 1 port), analyze.ts (Phase 3 solver),
-                agents.ts, simulate.ts, worker.ts + client.ts (Web Worker)
+                agents.ts, simulate.ts, sweep.ts (density sweeps), worker.ts + client.ts (Web Workers)
 src/components/ GameBoard and the Assist / Solver lab / Settings / History panels
 src/composables/useGame.ts   session: stats, history, share links, hint/odds/autoplay
 scripts/gen_fixtures.py      drives the original Python code to record parity fixtures
+scripts/sweep.ts             headless density sweeps on worker threads (npm run sweep)
 test/           parity, solver and benchmark suites
 ```

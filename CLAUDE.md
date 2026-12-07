@@ -13,6 +13,8 @@ npm run typecheck  # vue-tsc -b (app, test, node projects)
 npm run build
 BENCH=1 npx vitest run test/bench.test.ts --silent=false   # solver benchmark tables
 npm run fixtures   # regenerate parity fixtures with ../deepminesweeper/venv
+npm run sweep -- --preset expert --from 0.1 --to 0.25 --step 0.01 --games 1000 --out runs/x
+                   # headless density sweep on worker threads (options: scripts/sweep.ts)
 ```
 
 ## Architecture
@@ -43,6 +45,11 @@ npm run fixtures   # regenerate parity fixtures with ../deepminesweeper/venv
   Certainty is tracked combinatorially, not from float probabilities.
 - The solver runs in `src/solver/worker.ts`; `client.ts` is the main-thread API. Benchmarks
   spawn their own worker so they can be cancelled by terminating it.
+- Density sweeps (`src/solver/sweep.ts`): points, task splitting, Wilson intervals, CSV/JSON.
+  The browser runs tasks on a worker pool (`runSweep` in `client.ts`, `'sims'` requests);
+  `useSweep.ts` keeps the run at module level so it survives tab switches. `npm run sweep` runs
+  the TS sources directly in Node (type stripping + `scripts/ts-hooks.mjs`, which adds `.ts` to
+  extensionless imports), so `src/` must stay erasable syntax: no enums or parameter properties.
 - `src/composables/useGame.ts` owns the session; components get it as a prop.
 - `typescript-eslint`'s `no-unnecessary-type-assertion` autofix can strip `as` casts that drive
   `reactive()` inference; prefer explicit generics (`reactive<T>()`).
